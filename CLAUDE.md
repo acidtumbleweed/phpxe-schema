@@ -37,4 +37,4 @@ Yellow Brick, Mirage Board, TCG Merchants). README.md is the user guide. PHP 8.2
   (composer.json's test script does).
 - Users: xepress (`Xepress\Database\Schema` delegates here); Yellow Brick, Mirage Board and TCG Merchants still have
   copies (they don't use Composer: they'd vendor these files or keep theirs). xe-developer's plugin marketplace
-  should list it.
+  lists it (kind `library`, in its marketplace/plugins.json).
