@@ -1,0 +1,55 @@
+#!/usr/bin/env php
+<?php
+
+/*
+ * phpxe-schema on its own: vendor/bin/phpxe-schema <command> [--dir=database] [--sqlite=file | --dsn=… --user=…]
+ *   [--app=name] [--backups=folder]
+ * The password for --dsn comes from the environment (PHPXE_SCHEMA_PASSWORD), never the command line.
+ * Apps usually wire Cli::Run into their own command instead, with their own connection and backups.
+ */
+
+use Acidtumbleweed\PhpxeSchema\Backup;
+use Acidtumbleweed\PhpxeSchema\Cli;
+use Acidtumbleweed\PhpxeSchema\Schema;
+
+if (PHP_SAPI !== 'cli')
+    exit("Command line only.\n");
+
+foreach ([__DIR__ . '/../../../autoload.php', __DIR__ . '/../vendor/autoload.php'] as $autoload)
+{
+    if (is_file($autoload))
+    {
+        require $autoload;
+        break;
+    }
+}
+if (!class_exists(Schema::class))
+{
+    fwrite(STDERR, "Run `composer install` first.\n");
+    exit(1);
+}
+
+$options = ['dir' => 'database', 'app' => 'this app'];
+$args = [];
+foreach (array_slice($argv, 1) as $arg)
+{
+    if (preg_match('/^--(dir|sqlite|dsn|user|app|backups)=(.*)$/s', $arg, $m))
+        $options[$m[1]] = $m[2];
+    else
+        $args[] = $arg;
+}
+
+$connect = null;
+$backup = null;
+if (isset($options['sqlite']))
+{
+    $file = $options['sqlite'];
+    $connect = fn() => new PDO('sqlite:' . $file);
+    if (isset($options['backups']))
+        $backup = fn(PDO $pdo) => Backup::Sqlite($pdo, $file, $options['backups']);
+}
+elseif (isset($options['dsn']))
+    $connect = fn() => new PDO($options['dsn'], $options['user'] ?? null, getenv('PHPXE_SCHEMA_PASSWORD') ?: null);
+
+$schema = new Schema(rtrim($options['dir'], '/'), $options['app'], 'vendor/bin/phpxe-schema');
+exit(Cli::Run($args, $schema, $connect, $backup));

@@ -1,0 +1,6 @@
+{
+    "name": "schema",
+    "prefix": "schema-",
+    "componentDirectory": "components",
+    "assets": "assets"
+}

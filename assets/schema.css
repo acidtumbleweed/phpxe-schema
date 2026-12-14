@@ -1,0 +1,8 @@
+/* <schema-report>: plain and themeable; set --schema-warn / --schema-ok to match your site. */
+.schema-report { --schema-ok: #1a7f37; --schema-warn: #b35900; }
+.schema-report-summary { font-weight: 600; color: var(--schema-warn); }
+.schema-report.is-current .schema-report-summary { color: var(--schema-ok); }
+.schema-report-warnings { color: var(--schema-warn); }
+.schema-report-history table { border-collapse: collapse; width: 100%; }
+.schema-report-history th, .schema-report-history td { text-align: left; padding: 4px 8px; border-bottom: 1px solid rgba(127, 127, 127, 0.25); }
+@media (prefers-color-scheme: dark) { .schema-report { --schema-ok: #4ac26b; --schema-warn: #f0a04b; } }
