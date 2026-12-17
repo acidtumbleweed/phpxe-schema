@@ -61,6 +61,18 @@ final class ComponentTest extends TestCase
         $this->assertStringNotContainsString('History', $html);
     }
 
+    public function testAnEmptyHistoryBesideTablesIsNamed(): void
+    {
+        $status = self::Report(false);
+        $status['database'] = ['state' => 'unknown', 'history' => 'empty', 'tables' => 3];
+        $status['todo'] = [];
+        $html = self::Render('<schema-report status="{status}" />', ['status' => $status]);
+        $this->assertStringContainsString('The database has tables, but its schema record is empty.', $html);
+        $status['database'] = ['state' => 'unknown'];
+        $html = self::Render('<schema-report status="{status}" />', ['status' => $status]);
+        $this->assertStringContainsString('The database has tables but no schema record.', $html);
+    }
+
     public function testWarningsAreEscaped(): void
     {
         $status = self::Report(true);

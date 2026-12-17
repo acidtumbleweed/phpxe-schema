@@ -103,7 +103,9 @@ final class Cli
             'tracked' => "baseline {$d['baseline']}, patches applied: " . (implode(', ', array_keys($d['applied'])) ?: 'none'),
             'legacy' => ($schema->legacy?->Describe() ?? 'made before schema_history') . ' (will be adopted)',
             'empty' => 'empty',
-            default => 'unknown tables, no schema record',
+            default => ($d['history'] ?? null) === 'empty'
+                ? "an empty schema_history beside {$d['tables']} other table(s)"
+                : 'unknown tables, no schema record',
         } . '.';
         if ($status['todo'])
         {
@@ -111,8 +113,10 @@ final class Cli
             foreach ($status['todo'] as $todo)
                 $lines[] = "  - $todo";
         }
-        else
+        elseif ($status['upToDate'])
             $lines[] = 'Up to date.';
+        else
+            $lines[] = "An upgrade won't touch it (see the warning).";
         foreach ($status['warnings'] as $warning)
             $lines[] = "Warning: $warning";
         return $lines;

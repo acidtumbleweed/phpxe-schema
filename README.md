@@ -78,7 +78,7 @@ if ($schema->NeedsUpgrade($pdo))
 | `Upgrade($pdo, $backup, $log)` | Brings the database up to date; returns `steps`, `installed` (made from empty), `backup`. Backs up once, only when an existing database will change. Refuses a database newer than the files, or one that isn't the app's. |
 | `NeedsUpgrade($pdo)` | True when `Upgrade` would change something. |
 | `Status($pdo)` | `files`, `database` (state + applied), `todo`, `warnings`, `history`, `upToDate`: for status pages. |
-| `State($pdo)` | `empty`, `legacy`, `tracked` or `unknown`. |
+| `State($pdo)` | `empty`, `legacy`, `tracked` or `unknown`. An empty `schema_history` counts as none: alone it's `empty`; beside other tables it's `unknown` with `history` = `empty` and `tables` = how many (a first install that stopped part way: MySQL keeps each table it made), and the message says so. |
 | `Read()` | What the files say. |
 | `Backup::Sqlite($pdo, $file, $dir)` | A consistent copy of an SQLite file (`VACUUM INTO`), named by UTC time. |
 

@@ -60,28 +60,36 @@ final class Schema
     // region Where a database stands
 
     /**
-     * @return array{state: string, baseline?: int, applied?: array<int, string|null>, versions?: list<int>}
+     * @return array{state: string, baseline?: int, applied?: array<int, string|null>, versions?: list<int>, history?: string, tables?: int}
      *   empty | legacy (versions = the archive/0 patches it has) | tracked (applied = this baseline's patches:
-     *   id => checksum) | unknown
+     *   id => checksum) | unknown (history = 'empty' when an empty schema_history sits beside other tables, and
+     *   tables = how many: a first install that stopped part way)
      */
     public function State(PDO $pdo, ?string $driver = null): array
     {
         $driver ??= Sql::Driver($pdo);
         $tables = Sql::Tables($pdo, $driver);
+        $emptyHistory = false;
         if (in_array('schema_history', $tables, true))
         {
             $rows = $pdo->query('SELECT baseline, migration, checksum FROM schema_history')->fetchAll(PDO::FETCH_ASSOC);
-            if (!$rows)
-                return ['state' => 'unknown'];
-            $baseline = max(array_map(fn($r) => (int)$r['baseline'], $rows));
-            $applied = [];
-            foreach ($rows as $r)
+            if ($rows)
             {
-                if ((int)$r['baseline'] === $baseline && (int)$r['migration'] > 0)
-                    $applied[(int)$r['migration']] = $r['checksum'];
+                $baseline = max(array_map(fn($r) => (int)$r['baseline'], $rows));
+                $applied = [];
+                foreach ($rows as $r)
+                {
+                    if ((int)$r['baseline'] === $baseline && (int)$r['migration'] > 0)
+                        $applied[(int)$r['migration']] = $r['checksum'];
+                }
+                ksort($applied);
+                return ['state' => 'tracked', 'baseline' => $baseline, 'applied' => $applied];
             }
-            ksort($applied);
-            return ['state' => 'tracked', 'baseline' => $baseline, 'applied' => $applied];
+            // No rows: a first install that stopped before it recorded its baseline (MySQL keeps every table it made
+            // before the error), or a history someone emptied. It counts as no history at all, so a database with
+            // nothing else in it is simply empty.
+            $emptyHistory = true;
+            $tables = array_values(array_diff($tables, ['schema_history']));
         }
         if ($tables && $this->legacy)
         {
@@ -89,7 +97,9 @@ final class Schema
             if ($versions !== null)
                 return ['state' => 'legacy', 'versions' => $versions];
         }
-        return ['state' => $tables ? 'unknown' : 'empty'];
+        if (!$tables)
+            return ['state' => 'empty'];
+        return $emptyHistory ? ['state' => 'unknown', 'history' => 'empty', 'tables' => count($tables)] : ['state' => 'unknown'];
     }
 
     /** What the files say, where the database stands, what an upgrade would do, warnings and the history. */
@@ -146,7 +156,7 @@ final class Schema
             }
         }
         else
-            $warnings[] = $this->Unknown();
+            $warnings[] = $this->Unknown($state);
 
         $history = in_array('schema_history', Sql::Tables($pdo, $driver), true)
             ? $pdo->query('SELECT baseline, migration, name, applied_at FROM schema_history ORDER BY baseline, migration')->fetchAll(PDO::FETCH_ASSOC)
@@ -204,7 +214,7 @@ final class Schema
         if ($state['state'] === 'empty')
         {
             self::Step($pdo, $driver, function () use ($pdo, $driver, $files, $record) {
-                Sql::Exec($pdo, $driver, self::HISTORY_SQL);
+                self::CreateHistory($pdo, $driver);
                 Sql::Exec($pdo, $driver, $files['baselineSql']);
                 $record($files['baseline'], 0, "Baseline {$files['baseline']} (installed)", null);
             });
@@ -218,7 +228,7 @@ final class Schema
         }
 
         if ($state['state'] === 'unknown')
-            throw new SchemaException($this->Unknown());
+            throw new SchemaException($this->Unknown($state));
 
         if ($state['state'] === 'tracked')
         {
@@ -247,7 +257,7 @@ final class Schema
                 $archived = $files['migrations'];
             $legacy = $this->legacy;
             self::Step($pdo, $driver, function () use ($pdo, $driver, $state, $archived, $record, $legacy) {
-                Sql::Exec($pdo, $driver, self::HISTORY_SQL);
+                self::CreateHistory($pdo, $driver);
                 foreach ($state['versions'] as $version)
                 {
                     $m = $archived[$version - 1] ?? null;
@@ -320,9 +330,18 @@ final class Schema
 
     // endregion
 
-    private function Unknown(): string
+    private function Unknown(array $state): string
     {
+        if (($state['history'] ?? null) === 'empty')
+            return "This database's schema_history table is empty, but it has {$state['tables']} other table(s): a first install that stopped part way (MySQL keeps the tables it made before the error), or a history that was emptied. For a new install, start again with an empty database; otherwise restore a backup.";
         return "This database has tables but no schema_history table: it doesn't look like a {$this->app} database.";
+    }
+
+    /** Creates schema_history, unless an empty one is already there (State() counts that as none). */
+    private static function CreateHistory(PDO $pdo, string $driver): void
+    {
+        if (!in_array('schema_history', Sql::Tables($pdo, $driver), true))
+            Sql::Exec($pdo, $driver, self::HISTORY_SQL);
     }
 
     private function Now(): string

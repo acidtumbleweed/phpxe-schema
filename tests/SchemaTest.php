@@ -180,6 +180,60 @@ final class SchemaTest extends TestCase
         $schema->Upgrade($pdo);
     }
 
+    public function testAnEmptyHistoryAloneCountsAsAnEmptyDatabase(): void
+    {
+        $schema = $this->Folder();
+        $pdo = self::Db();
+        Sql::Exec($pdo, 'sqlite', Schema::HISTORY_SQL);
+        $this->assertSame(['state' => 'empty'], $schema->State($pdo));
+        $this->assertSame('Create the database from baseline 0', $schema->Status($pdo)['todo'][0]);
+        $result = $schema->Upgrade($pdo, fn() => $this->fail('nothing to back up on a new database'));
+        $this->assertTrue($result['installed']);
+        $this->assertEqualsCanonicalizing(['notes', 'tags', 'schema_history'], Sql::Tables($pdo, 'sqlite'));
+        $this->assertFalse($schema->NeedsUpgrade($pdo));
+    }
+
+    public function testAnEmptyHistoryBesideTablesSaysAnInstallStoppedPartWay(): void
+    {
+        // What a first install on MySQL leaves when its baseline fails half way: each CREATE TABLE commits on its own.
+        $schema = $this->Folder();
+        $pdo = self::Db();
+        Sql::Exec($pdo, 'sqlite', Schema::HISTORY_SQL);
+        $pdo->exec('CREATE TABLE notes (id INTEGER PRIMARY KEY, title VARCHAR(200) NOT NULL)');
+        $this->assertSame(['state' => 'unknown', 'history' => 'empty', 'tables' => 1], $schema->State($pdo));
+        $status = $schema->Status($pdo);
+        $this->assertSame([], $status['todo']);
+        $this->assertStringContainsString("This database's schema_history table is empty, but it has 1 other table(s): a first install that stopped part way", $status['warnings'][0]);
+        $lines = Cli::StatusLines($status, 'sqlite', $schema);
+        $this->assertContains('Database (sqlite): an empty schema_history beside 1 other table(s).', $lines);
+        $this->assertContains("An upgrade won't touch it (see the warning).", $lines);
+        $this->assertNotContains('Up to date.', $lines, 'never "up to date" for a database it refuses');
+        $this->assertTrue($schema->NeedsUpgrade($pdo));
+        try
+        {
+            $schema->Upgrade($pdo, fn() => $this->fail('refused before any backup'));
+            $this->fail('refused');
+        }
+        catch (SchemaException $e)
+        {
+            $this->assertStringContainsString('For a new install, start again with an empty database', $e->getMessage());
+            $this->assertStringNotContainsString('no schema_history table', $e->getMessage());
+        }
+        $this->assertEqualsCanonicalizing(['notes', 'schema_history'], Sql::Tables($pdo, 'sqlite'), 'nothing changed');
+    }
+
+    public function testALegacyDatabaseWithAnEmptyHistoryIsStillAdopted(): void
+    {
+        $schema = $this->Folder(Legacy::Tables(['notes'], []));
+        $pdo = self::Db();
+        $pdo->exec('CREATE TABLE notes (id INTEGER PRIMARY KEY, title VARCHAR(200) NOT NULL)');
+        Sql::Exec($pdo, 'sqlite', Schema::HISTORY_SQL);
+        $this->assertSame('legacy', $schema->State($pdo)['state']);
+        $schema->Upgrade($pdo);
+        $this->assertSame('tracked', $schema->State($pdo)['state']);
+        $this->assertFalse($schema->NeedsUpgrade($pdo));
+    }
+
     public function testCheckPassesAndCatchesBrokenSql(): void
     {
         $schema = $this->Folder();
